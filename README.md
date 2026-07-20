@@ -83,21 +83,21 @@ The `dataset/` directory contains the initial training data used for pre-trainin
 - **`SolvationStructure_FrontierOrbital.tar.gz`**: Frontier orbital energies calculated for the solvation structures.
 
 
-## Model Zoo (Hugging Face)
+## Pre-trained Models (Hugging Face)
 We provide pre-trained and finetuned models hosted on Hugging Face. You can easily download them or load them directly using the `transformers` library.
 
 ### 1. SMILES Generators
 | Stage | Target / Task | Model Name | Link |
 | :--- | :--- | :--- | :--- |
-| **Initial** | CausalLM (Large-scale SMILES) | `astra-generator-initial` | [![Hugging Face](https://img.shields.io/badge/AstraGeneratorInitial-gray?style=plastic&logo=huggingface)](https://huggingface.co/docs/transformers/index) |
-| **Final** | Optimized Generator (After AL) | `astra-generator-final` | [![Hugging Face](https://img.shields.io/badge/AstraGeneratorFinal-gray?style=plastic&logo=huggingface)](https://huggingface.co/docs/transformers/index) |
+| **Initial** | CausalLM (Large-scale SMILES) | `astra-generator-initial` | [![Hugging Face](https://img.shields.io/badge/AstraGeneratorInitial-gray?style=plastic&logo=huggingface)](https://huggingface.co/wkdghdus23/astra-generator-initial) |
+| **Final** | Optimized Generator (After AL) | `astra-generator-final` | [![Hugging Face](https://img.shields.io/badge/AstraGeneratorFinal-gray?style=plastic&logo=huggingface)](https://huggingface.co/wkdghdus23/astra-generator-final) |
 
 ### 2. Property Predictors
 | Stage | Target / Task | Model Name | Link |
 | :--- | :--- | :--- | :--- |
-| **Pre-trained** | MLM (Large-scale SMILES) | `astra-bert-mlm` | [![Hugging Face](https://img.shields.io/badge/AstraBertMLM-gray?style=plastic&logo=huggingface)](https://huggingface.co/docs/transformers/index) |
-| **Initial** | LUMO / Eb (Before AL) | `astra-predictor-initial-lumo` <br> `astra-predictor-initial-eb` | [![Hugging Face](https://img.shields.io/badge/AstraPredictorInitialLumo-gray?style=plastic&logo=huggingface)](https://huggingface.co/docs/transformers/index) <br> [![Hugging Face](https://img.shields.io/badge/AstraPredictorInitialEb-gray?style=plastic&logo=huggingface)](https://huggingface.co/docs/transformers/index) |
-| **Final** | LUMO / Eb (After AL) | `astra-predictor-final-lumo` <br> `astra-predictor-final-eb` | [![Hugging Face](https://img.shields.io/badge/AstraPredictorFinalLumo-gray?style=plastic&logo=huggingface)](https://huggingface.co/docs/transformers/index) <br> [![Hugging Face](https://img.shields.io/badge/AstraPredictorFinalEb-gray?style=plastic&logo=huggingface)](https://huggingface.co/docs/transformers/index) |
+| **Pre-trained** | MLM (Large-scale SMILES) | `astra-bert-mlm` | [![Hugging Face](https://img.shields.io/badge/AstraBertMLM-gray?style=plastic&logo=huggingface)](https://huggingface.co/wkdghdus23/astra-bert-mlm) |
+| **Initial** | LUMO / Eb (Before AL) | `astra-predictor-initial-lumo` <br> `astra-predictor-initial-eb` | [![Hugging Face](https://img.shields.io/badge/AstraPredictorInitialLumo-gray?style=plastic&logo=huggingface)](https://huggingface.co/wkdghdus23/astra-predictor-initial-lumo) <br> [![Hugging Face](https://img.shields.io/badge/AstraPredictorInitialEb-gray?style=plastic&logo=huggingface)](https://huggingface.co/wkdghdus23/astra-predictor-initial-eb) |
+| **Final** | LUMO / Eb (After AL) | `astra-predictor-final-lumo` <br> `astra-predictor-final-eb` | [![Hugging Face](https://img.shields.io/badge/AstraPredictorFinalLumo-gray?style=plastic&logo=huggingface)](https://huggingface.co/wkdghdus23/astra-predictor-final-lumo) <br> [![Hugging Face](https://img.shields.io/badge/AstraPredictorFinalEb-gray?style=plastic&logo=huggingface)](https://huggingface.co/wkdghdus23/astra-predictor-final-eb) |
 
 
 ## Installation
