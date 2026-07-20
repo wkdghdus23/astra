@@ -1,0 +1,7 @@
+torch==2.7.0
+transformers==4.57.1
+pandas>=2.2.2
+numpy>=1.24.3
+tqdm>=4.67.0
+ase>=3.27.0
+rdkit>=2025.9.3

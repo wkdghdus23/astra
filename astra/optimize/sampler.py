@@ -1,0 +1,279 @@
+"""
+Sampling strategies for Active Learning.
+
+This module implements sampling functions to select the best candidate molecules
+from generated SMILES. It balances exploitation (high property rewards) and 
+exploration (high diversity compared to the training set). 
+
+It also handles the persistence of these results, including 3D structure generation
+for downstream simulation tasks.
+
+Key Functions:
+1. calculate_external_diversity_rewards: Computes similarity-based penalties
+2. sampling_SMILES: Orchestrates the selection of promising candidates
+3. save_generated_molecules: Persists sampled results and generates 3D structures
+"""
+
+import os
+import torch
+import numpy as np
+import pandas as pd
+from ase.io import write
+from tqdm.auto import tqdm
+from rdkit.Chem import AllChem
+from rdkit import Chem, DataStructs
+from typing import List, Tuple, Optional
+from astra.model import SMILES_Rewards, Property_Rewards
+from astra.tasks import sort_generated_smiles
+from astra.utils import load_pretrained_gen_model, smiles2structures
+
+def calculate_external_diversity_rewards(eval_target_SMILES: List[str], 
+                                         trained_smile_reg_model: List[str],
+                                         radius: int = 2, 
+                                         nBits: int = 2048) -> np.ndarray:
+    """
+    Calculates diversity rewards based on Tanimoto similarity to the training set.
+    Lower similarity yields higher rewards (1.0 - max_similarity).
+
+    Args:
+        eval_target_SMILES (List[str]): List of candidate SMILES strings to evaluate.
+        trained_smile_reg_model (List[str]): List of SMILES strings already in the training set.
+        radius (int): Radius for Morgan fingerprint generation (default: 2).
+        nBits (int): Number of bits for Morgan fingerprint hashing (default: 2048).
+
+    Returns:
+        np.ndarray: Array of diversity rewards (0.0 to 1.0) for each candidate.
+    """
+    # 1. Pre-calculate fingerprints for the existing training set
+    trained_fps = []
+    for smi in tqdm(trained_smile_reg_model, desc="Encoding Training Data"):
+        mol = Chem.MolFromSmiles(smi)
+        if mol is not None:
+            fp = AllChem.GetMorganFingerprintAsBitVect(mol, radius=radius, nBits=nBits)
+            trained_fps.append(fp)
+
+    # 2. Calculate fingerprints for candidate SMILES
+    candidate_fps = []
+    # Keep track of indices where molecule generation succeeded
+    valid_indices = [] 
+    
+    for i, smi in enumerate(eval_target_SMILES):
+        mol = Chem.MolFromSmiles(smi)
+        if mol is not None:
+            fp = AllChem.GetMorganFingerprintAsBitVect(mol, radius=radius, nBits=nBits)
+            candidate_fps.append(fp)
+            valid_indices.append(i)
+        else:
+            candidate_fps.append(None)
+
+    # Initialize rewards array
+    diversity_rewards = np.zeros(len(eval_target_SMILES))
+
+    if not trained_fps:
+        # If training set is empty, return max diversity (1.0) for all valid mols
+        print("Warning: Training set is empty. Returning 1.0 for diversity rewards.")
+        diversity_rewards[valid_indices] = 1.0
+        return diversity_rewards
+
+    # 3. Calculate Bulk Tanimoto Similarity
+    # Filter only valid candidates for calculation
+    valid_candidates = [(i, fp) for i, fp in zip(valid_indices, candidate_fps) if fp is not None]
+
+    for i, cand_fp in tqdm(valid_candidates, desc="Calculating External Diversity"):
+        # Calculate similarity against ALL training data
+        sims = DataStructs.BulkTanimotoSimilarity(cand_fp, trained_fps)
+        max_sim = max(sims) if sims else 0.0
+        
+        # Reward is inverse of maximum similarity (Novelty score)
+        diversity_rewards[i] = 1.0 - max_sim
+
+    return diversity_rewards
+
+
+def sampling_SMILES(generated_smiles: List[str],
+                    fo_model_path: str,
+                    eb_model_path: str, 
+                    trained_smile_reg_model: List[str],
+                    target_num_atoms: int,
+                    target_sascore: float,
+                    target_lumo_val: float,
+                    target_eb_val: float,
+                    target_lumo_val_add: float,
+                    target_eb_val_add: float,
+                    batch_size: int,
+                    reward_tol: int,
+                    sampling_tol: int,
+                    num_workers: int) -> pd.DataFrame:
+    """
+    Selects the best molecular candidates via a multi-objective reward strategy.
+    
+    The process involves:
+    1. Filtering valid and novel molecules.
+    2. Calculating structural rewards (Validity, SA Score).
+    3. Calculating property rewards (LUMO, Binding Energy) using ML models.
+    4. Selecting top candidates (High Reward).
+    5. Further filtering by external diversity (Low Similarity to training set).
+
+    Args:
+        generated_smiles (List[str]): List of SMILES generated by the policy model.
+        fo_model_path (str): Path to the pretrained Frontier Orbital (LUMO) predictor.
+        eb_model_path (str): Path to the pretrained Binding Energy predictor.
+        trained_smile_reg_model (List[str]): List of SMILES strings already in the training set.
+        target_num_atoms (int): Desired number of atoms constraint.
+        target_sascore (float): Desired Synthetic Accessibility Score constraint.
+        target_lumo_val (float): Target value for LUMO property.
+        target_eb_val (float): Target value for Binding Energy property.
+        target_lumo_val_add (float): Additional target value for LUMO property.
+        target_eb_val_add (float): Additional target value for Binding Energy property.
+        batch_size (int): Batch size for property prediction models.
+        reward_tol (int): Number of candidates to keep after property scoring (Exploitation).
+        sampling_tol (int): Final number of candidates to sample based on diversity (Exploration).
+        num_workers (int): Number of worker processes for data loading.
+
+    Returns:
+        pd.DataFrame: DataFrame containing the final selected SMILES and their scores.
+    """
+    # 1. Initialize Reward Models
+    smiles_reward_model = SMILES_Rewards(target_num_atoms=target_num_atoms, target_sascore=target_sascore)
+    
+    chemistry_reward_model = Property_Rewards(fo_model_path=fo_model_path,
+                                              eb_model_path=eb_model_path,
+                                              target_lumo_val=target_lumo_val,
+                                              target_eb_val=target_eb_val,
+                                              target_lumo_val_add=target_lumo_val_add,
+                                              target_eb_val_add=target_eb_val_add,
+                                              batch_size=batch_size,
+                                              num_workers=num_workers)
+    
+    # 2. Pre-filtering: Sort Valid and Novel SMILES
+    valid_smiles, _, novel_smiles = sort_generated_smiles(generated_smiles=generated_smiles, 
+                                                          trained_smiles_set=set(trained_smile_reg_model))
+    
+    # 3. Calculate Structural & Intrinsic Rewards
+    num_atoms_rewards, creative_rewards, stability_rewards, internal_diversity_rewards = smiles_reward_model(valid_smiles, novel_smiles)
+    
+    total_SMILES_rewards = num_atoms_rewards * (creative_rewards * stability_rewards * internal_diversity_rewards)
+    
+    # 4. Calculate Chemical Property Rewards (Inference)
+    total_property_reward = chemistry_reward_model(valid_smiles)
+    
+    # 5. Construct DataFrame & Rank by Total Reward
+    gen_df = pd.DataFrame({'input': valid_smiles,
+                           'Property Rewards': total_property_reward,
+                           'SMILES Rewards': total_SMILES_rewards})
+    
+    gen_df['Total Reward'] = gen_df['Property Rewards'] * gen_df['SMILES Rewards']
+    
+    # Select Top-K candidates based on Total Reward (Exploitation Phase)
+    high_reward_smiles_df = gen_df.sort_values(by='Total Reward', ascending=False).head(reward_tol).copy()
+    
+    # 6. Calculate External Diversity (Exploration Phase)
+    # Penalize molecules that are too similar to the training set
+    div_eval_target_SMILES = high_reward_smiles_df['input'].tolist()
+    
+    diversity_rewards = calculate_external_diversity_rewards(eval_target_SMILES=div_eval_target_SMILES,
+                                                             trained_smile_reg_model=trained_smile_reg_model)
+    
+    high_reward_smiles_df['External Diversity Rewards'] = diversity_rewards
+    
+    # 7. Final Selection: Prioritize Diversity among High-Reward Candidates
+    sampled_df = high_reward_smiles_df.sort_values(by='External Diversity Rewards', ascending=False).head(sampling_tol)
+
+    return sampled_df
+
+def save_generated_molecules(generated_smiles: List[str],
+                             fo_model_path: str,
+                             eb_model_path: str,
+                             trained_smile_reg_model: List[str],
+                             target_num_atoms: int,
+                             target_sascore: float,
+                             target_lumo_val: float,
+                             target_eb_val: float,
+                             target_lumo_val_add: float,
+                             target_eb_val_add: float,
+                             batch_size: int,
+                             num_workers: int,
+                             reward_tol: int,
+                             sampling_tol: int,
+                             sample_save_path: str,
+                             device: torch.device) -> None:
+    """
+    Executes the full inference pipeline: Generation, Active Sampling, and Structure Saving.
+
+    This function loads a trained generative model, creates a pool of candidates,
+    filters them based on multi-objective rewards (properties & diversity),
+    and finally saves the best candidates as 3D structures.
+
+    Args:
+        generated_smiles (List[str]): List of SMILES generated by the policy model.
+        fo_model_path (str): Path to the pretrained Frontier Orbital (LUMO) regression model.
+        eb_model_path (str): Path to the pretrained Binding Energy regression model.
+        trained_smile_reg_model (List[str]): List of SMILES strings already in the training set.
+        target_num_atoms (int): Constraint for the desired number of atoms in the molecule.
+        target_sascore (float): Constraint for the Synthetic Accessibility Score (SAS).
+        target_lumo_val (float): Target value for the LUMO energy property.
+        target_eb_val (float): Target value for the Binding Energy property.
+        target_lumo_val_add (float): Additional target value for the LUMO energy property (e.g., -1.5 eV).
+        target_eb_val_add (float): Additional Target value for the Binding Energy property (e.g., -0.8 eV).
+        batch_size (int): Batch size used for both molecule generation and property prediction.
+        num_workers (int): Number of worker processes for data loading during property prediction.
+        reward_tol (int): The number of top candidates to initially select based on Property Rewards (Exploitation).
+        sampling_tol (int): The final number of candidates to select based on External Diversity (Exploration).
+                            This is the actual number of files that will be saved.
+        sample_save_path (str): Directory path where the output files (CSV, PDBs, SMILES txt) will be saved.
+        device (torch.device): The device to run the models on ('cuda' or 'cpu').
+
+    Returns:
+        None: The function saves results directly to the disk at `sample_save_path`.
+    """
+    print('Screening candidates based on Target Properties and Structural Diversity...')
+    # Note: trained_reg_model_df_path is used here to ensure new samples
+    # are diverse compared to the entire history of training data.
+    sampled_df = sampling_SMILES(generated_smiles=generated_smiles,
+                                 fo_model_path=fo_model_path,
+                                 eb_model_path=eb_model_path,
+                                 trained_smile_reg_model=trained_smile_reg_model,
+                                 target_num_atoms=target_num_atoms,
+                                 target_sascore=target_sascore,
+                                 target_lumo_val=target_lumo_val,
+                                 target_eb_val=target_eb_val,
+                                 target_lumo_val_add=target_lumo_val_add,
+                                 target_eb_val_add=target_eb_val_add,
+                                 batch_size=batch_size,
+                                 reward_tol=reward_tol,
+                                 sampling_tol=sampling_tol,
+                                 num_workers=num_workers)
+
+    # Save the summary of selected candidates
+    os.makedirs(sample_save_path, exist_ok=True)
+    sampled_df.to_csv(f"{sample_save_path}/sampled_df.csv")
+    print(f"Sampled DataFrame saved to {sample_save_path}")
+
+    # 3D Structure Conversion & Saving
+    sampled_smiles_list = sampled_df['input'].tolist()
+    success_count = 0
+
+    for i, smiles in enumerate(tqdm(sampled_smiles_list, desc="Converting SMILES to 3D structures")):
+        # Convert SMILES to optimized 3D conformer (ASE Atoms object)
+        atoms = smiles2structures(smiles=smiles)
+
+        # Validates geometry generation failure
+        if atoms is None:
+            continue
+
+        # Create directory for each sample
+        sample_dir = os.path.join(sample_save_path, str(i).zfill(3))
+        os.makedirs(sample_dir, exist_ok=True)
+
+        # Save 3D Structure (PDB)
+        write(os.path.join(sample_dir, "Molecule.pdb"), atoms)
+
+        # Save SMILES string as a text file
+        with open(os.path.join(sample_dir, "SMILES"), 'w') as f:
+            f.write(smiles)
+
+        success_count += 1
+
+    print(f"\nProcess Complete. Ready for simulation: {success_count}/{len(sampled_smiles_list)} structures saved.")
+
+    return
