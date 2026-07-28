@@ -1,3 +1,0 @@
-[console_scripts]
-astra_loop = astra.main_loop:main
-astra_task = astra.main_task:main
