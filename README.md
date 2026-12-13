@@ -280,11 +280,13 @@ For highly detailed, please refer to the **`examples/`** directory in this repos
 If you use ASTRA in your research or find this tutorial helpful, please cite our work:
 
 ```bibtex
-@article{astra2026,
-  title={ASTRA: Data-Driven Rational Design of Electrolyte Additives via a Dual-Loop Active Learning Framework},
-  author={Ho Yeon Jang and Jamin Kim and Hyun-seung Kim and Seoin Back},
-  journal={arXiv preprint arXiv:XXXX.XXXXX},
-  year={2026}
+@article{jang2026discovery,
+  title={Discovery of electrolyte additives using generative artificial intelligence and dual loop active learning},
+  author={Jang, Ho Yeon and Kim, Jaemin and Kim, Hyun-seung and Back, Seoin},
+  journal={Journal of Materials Chemistry A},
+  year={2026},
+  publisher={Royal Society of Chemistry},
+  doi={10.1039/D6TA07521E}
 }
 ```
 
