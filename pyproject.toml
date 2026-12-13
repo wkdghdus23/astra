@@ -1,0 +1,71 @@
+# ASTRA Package Configuration (PEP 621 / PEP 639)
+# ===============================================
+# Unified Python package implementing BERT-based and GPT-based models
+# for molecular property prediction, generation, and active learning.
+#
+# Requirements:
+# - Python >= 3.12
+# - CUDA >= 12.2 (tested up to CUDA 13.2)
+# - PyTorch >= 2.7.0 (tested on 2.14.0+cu132)
+# - Transformers >= 5.0.0 (tested on 5.16.1)
+# - Tokenizers >= 0.21.0
+
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "astra"
+version = "1.1.0"
+description = "Unified package for Chemical Language Models (BERT & GPT)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Ho Yeon Jang", email = "wkdghdus23@gmail.com" },
+]
+maintainers = [
+    { name = "Artificial Intelligence & Energy Materials Group" },
+]
+keywords = [
+    "bert",
+    "gpt",
+    "transformer",
+    "molecular",
+    "chemistry",
+    "ai",
+    "machine-learning",
+    "generative-models",
+]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: OS Independent",
+    "Environment :: Console",
+    "Framework :: PyTorch",
+    "Natural Language :: English",
+]
+dependencies = [
+    "torch>=2.7.0",
+    "transformers>=5.0.0",
+    "tokenizers>=0.21.0",
+    "pandas>=2.2.2",
+    "numpy>=1.24.3",
+    "tqdm>=4.67.0",
+    "ase>=3.27.0",
+    "rdkit>=2025.9.3",
+]
+
+[project.urls]
+Repository = "https://github.com/wkdghdus23/astra"
+
+[project.scripts]
+astra_task = "astra.main_task:main"
+astra_loop = "astra.main_loop:main"
+
+[tool.setuptools.packages.find]
+include = ["astra*"]
