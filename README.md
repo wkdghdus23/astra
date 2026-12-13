@@ -6,8 +6,9 @@
 [![NumPy](https://img.shields.io/badge/NumPy-1.24.3+-9cf?style=plastic&logo=numpy&link=https://numpy.org/)](https://numpy.org/)
 [![Pandas](https://img.shields.io/badge/Pandas-2.2.2+-navy?style=plastic&logo=pandas)](https://pandas.pydata.org/)
 [![tqdm](https://img.shields.io/badge/tqdm-4.67.0+-yellow?style=plastic&logo=tqdm)](https://github.com/tqdm/tqdm)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.7.0-red?style=plastic&logo=pytorch)](https://pytorch.org/)
-[![Transformers](https://img.shields.io/badge/Transformers-4.57.1-yellow?style=plastic&logo=huggingface)](https://huggingface.co/docs/transformers/index)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.7.0+-red?style=plastic&logo=pytorch)](https://pytorch.org/)
+[![Transformers](https://img.shields.io/badge/Transformers-5.0.0+-yellow?style=plastic&logo=huggingface)](https://huggingface.co/docs/transformers/index)
+[![Tokenizers](https://img.shields.io/badge/Tokenizers-0.21.0+-yellow?style=plastic&logo=huggingface)](https://huggingface.co/docs/tokenizers/index)
 [![RDKit](https://img.shields.io/badge/RDKit-2025.9.3+-orange?style=plastic)](https://www.rdkit.org/)
 
 <p align="center">
@@ -18,11 +19,21 @@
 
 ASTRA (Advanced Solvation Transformer for Rational Additives) is a unified dual-loop framework combining Transformer-based models (BERT and GPT) with Active Learning to accelerate the discovery of next-generation electrolyte additives for Li-ion batteries. It enables end-to-end active optimization by autonomously generating molecular structures, filtering them based on critical electronic and thermodynamic criteria (such as LUMO levels and binding energies), and continuously fine-tuning the generative policy. This continuous cycle allows researchers to rationally design optimal candidate molecules for complex electrochemical interfaces.
 
+> [!IMPORTANT]
+> **Branch & Environment Guide**
+> This branch (**ASTRA v1.1**) updates ASTRA for newer CUDA toolkits and **`transformers >= 5.0`**, while preserving full weight and vocabulary compatibility with the pre-trained checkpoints from the original release:
+>
+> | Branch | CUDA | PyTorch | Transformers | Notes |
+> | :--- | :--- | :--- | :--- | :--- |
+> | `main` (v1.0) | 12.2+ | `2.7.0` | `4.57.1` | Original paper release environment |
+> | **This branch (v1.1)** | **12.2+ (tested up to 13.2)** | **`>= 2.7.0` (tested on `2.14.0+cu132`)** | **`>= 5.0.0` (tested on `5.16.1`)** | Updated for `transformers >= 5` APIs, offline BERT config init, and legacy checkpoint compatibility |
+
 
 ## Table of Contents
 - [Prerequisites & Platform Support](#prerequisites--platform-support)
 - [Repository Structure](#repository-structure)
 - [Dataset](#dataset)
+- [Pre-trained Models (Hugging Face)](#pre-trained-models-hugging-face)
 - [Installation](#installation)
 - [Usage](#usage)
 - [Features](#features)
@@ -39,13 +50,14 @@ ASTRA (Advanced Solvation Transformer for Rational Additives) is a unified dual-
 
 ### Requirements
 - **Python**: 3.12 or later
-- **CUDA**: 12.2 or later
-- **PyTorch**: 2.7.0
-- **Transformers**: 4.57.1
+- **CUDA**: 12.2 or later (tested up to CUDA 13.2)
+- **PyTorch**: 2.7.0 or later (tested on `2.14.0+cu132`)
+- **Transformers**: 5.0.0 or later (tested on `5.16.1`; `transformers < 5.0` is no longer supported)
+- **Tokenizers**: 0.21.0 or later
 - **ASE**: 3.27.0 or later
 - **RDKit**: 2025.9.3 or later
-- *Other dependencies*: NumPy, Pandas, tqdm (See `astra/setup.py`)
-- **Miniconda/Conda**: Highly recommended for creating virtual environment.
+- *Other dependencies*: NumPy (`>=1.24.3`), Pandas (`>=2.2.2`), tqdm (`>=4.67.0`) (See `pyproject.toml`)
+- **Miniconda/Conda**: Highly recommended for creating an isolated virtual environment.
 
 
 ## Repository Structure
@@ -62,13 +74,13 @@ astra/
 │   ├── tokenizer/          # Custom SMILES Tokenizer and vocabulary utilities
 │   ├── utils/              # General helper functions (logging, configuration, etc.)
 │   ├── main_loop.py        # CLI entry point for the autonomous active learning loop (`astra_loop`)
-│   ├── main_task.py        # CLI entry point for individual tasks (`astra_task`)
-│   └── setup.py            # Package installation script
+│   └── main_task.py        # CLI entry point for individual tasks (`astra_task`)
 ├── dataset/                # Initial training datasets
 ├── examples/               # Tutorial scripts
 │   ├── cli_scripts/        # Bash (.sh) examples
 │   └── python_scripts/     # Python (.py) examples
 ├── images/                 # Architecture figures
+├── pyproject.toml          # Package metadata, dependencies, and CLI entry points
 └── README.md               # This file
 ```
 
@@ -84,7 +96,7 @@ The `dataset/` directory contains the initial training data used for pre-trainin
 
 
 ## Pre-trained Models (Hugging Face)
-We provide pre-trained and finetuned models hosted on Hugging Face. You can easily download them or load them directly using the `transformers` library.
+We provide pre-trained and finetuned models hosted on Hugging Face. All checkpoints uploaded from the `main` (v1.0) release are directly compatible with this branch for both inference and further fine-tuning. When cloning model repositories via `git`, ensure `git-lfs` is installed (`git lfs install && git lfs pull`) so actual weight files (`model.safetensors`, `DownstreamModel.pt`) are downloaded rather than LFS pointer files.
 
 ### 1. SMILES Generators
 | Stage | Target / Task | Model Name | Link |
@@ -110,19 +122,28 @@ conda create -n astra python=3.12 -y
 conda activate astra
 ```
 
-### 3. Clone this repository
+### 3. Clone this repository (updated branch)
 ```bash
-git clone https://github.com/wkdghdus23/astra.git
+# Replace <branch-name> with this branch name (e.g., cuda13 or v1.1)
+git clone -b <branch-name> https://github.com/wkdghdus23/astra.git
 cd astra
 ```
 
-### 4. Install the package
+### 4. Install PyTorch and ASTRA
+First, install a **PyTorch** build compatible with your system's CUDA driver (check via `nvidia-smi`; see [PyTorch Get Started](https://pytorch.org/get-started/locally/)), then install ASTRA in editable mode:
 ```bash
+# Install PyTorch matching your CUDA environment first (example: default PyPI build)
+pip install "torch>=2.7.0"
+
+# Install ASTRA and remaining dependencies (transformers>=5.0.0, tokenizers>=0.21.0, rdkit, etc.)
 pip install -e .
 ```
-**Note:** Ensure that your GPU's CUDA version is compatible with your PyTorch installation. Check your CUDA version using nvidia-smi and PyTorch support via python -c "import torch; print(torch.version.cuda)".
+**Notes:**
+- Verify CUDA availability via `python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"`.
+- **Clean environment / `torchaudio` compatibility:** `transformers >= 5.0` automatically imports `torchaudio` if it is present in the Python environment. Please install ASTRA in a fresh Conda environment, or ensure that any installed `torchaudio` / `torchvision` build matches your installed `torch` and CUDA version (otherwise uninstall the mismatched `torchaudio`).
 
-### 5. Add the Python path to your environment:
+### 5. (Optional) Add the repository path to `PYTHONPATH`
+`pip install -e .` registers the `astra` package and CLI commands (`astra_task`, `astra_loop`) automatically. If you also want the repository root added to `PYTHONPATH` whenever the environment is activated:
    - **Step 1**. Create an activation script that sets the `PYTHONPATH` every time the environment is activated:
    ```bash
    mkdir -p $CONDA_PREFIX/etc/conda/activate.d
@@ -168,7 +189,7 @@ The ASTRA package provides two primary command-line interfaces: `astra_task` (fo
    astra_task --task mlm --masking 0.15 --batchsize 256 --epochs 10 --dataset ./data.csv > mlm.log
 
    # 2. Downstream Fine-tuning
-   astra_task --task downstream --target LUMO --batchsize 128 --epochs 10 --dataset ./data.csv --pretrained (/path/to/mlm/results/model/) > downstream.log
+   astra_task --task downstream --target LUMO --batchsize 128 --epochs 10 --dataset ./data.csv --pretrained /path/to/mlm/results/model/ > downstream.log
    ```
 
 ### Task 2 (CLI). Train the GPT2-based Models (CausalLM)
@@ -235,9 +256,15 @@ The ASTRA package provides two primary command-line interfaces: `astra_task` (fo
    df = pd.read_csv(dataset_path)
 
 
-   model = BertForDownstream.from_pretrained_model(pretrained_path=pretrained_model_path,
-                                                   tokenizer=tokenizer,
-                                                   target_name=target_name)
+   # For Embedding-Tuned predictors (e.g., astra-predictor-final-lumo / eb):
+   model = EmbeddingTunedModel.from_pretrained_bias_model(pretrained_path=pretrained_model_path,
+                                                          tokenizer=tokenizer,
+                                                          target_name=target_name)
+   # Or for base Downstream predictors (e.g., astra-predictor-initial-*):
+   # model = BertForDownstream.from_pretrained_model(pretrained_path=pretrained_model_path,
+   #                                                 tokenizer=tokenizer,
+   #                                                 target_name=target_name)
+   # model.load_state_dict(torch.load(f"{pretrained_model_path}/DownstreamModel.pt", weights_only=True))
 
    model.to(device)
 
